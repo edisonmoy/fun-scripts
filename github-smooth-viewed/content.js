@@ -6,6 +6,7 @@
   const VIEWED_LABEL = /^viewed$/i;
 
   let queue = Promise.resolve();
+  const inFlight = new Map(); // control -> 'queued' | 'clicked'
 
   const isViewedControl = (el) =>
     el.matches('input.js-reviewed-checkbox') ||
@@ -40,8 +41,10 @@
   }
 
   function fileContainerOf(control) {
-    const known = control.closest('.js-file, [id^="diff-"]');
-    if (known && countViewedControls(known) === 1) return known;
+    const classic = control.closest('.js-file');
+    if (classic) return classic;
+    const byId = control.closest('[id^="diff-"]');
+    if (byId && countViewedControls(byId) === 1 && byId.querySelector('table')) return byId;
     const main = document.querySelector('main') ?? document.body;
     let el = control;
     while (
@@ -74,10 +77,10 @@
     [...document.querySelectorAll(CONTROL_SELECTOR)].filter((el) => isViewedControl(el) && !isViewed(el) && isShown(el));
 
   function nextUnviewedFile(current) {
-    const pending = unviewedControls().filter((el) => !current.contains(el));
-    const after = pending.find((el) => current.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const pick = after ?? pending[0];
-    return pick ? fileContainerOf(pick) : null;
+    const after = unviewedControls().find(
+      (el) => !current.contains(el) && current.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    return after ? fileContainerOf(after) : null;
   }
 
   function stickyTopOffset(exclude) {
@@ -136,25 +139,37 @@
     return height;
   }
 
-  async function waitForCollapse(container, header, expandedHeight, onFrame) {
+  async function waitForCollapse(control, container, header, expandedHeight, onFrame) {
     for (let frame = 0; frame < MAX_WAIT_FRAMES; frame++) {
       await nextFrame();
       onFrame();
       const height = naturalHeight(container);
       if (height < expandedHeight - 1) return height;
     }
-    header.querySelector('.js-details-target[aria-expanded="true"], button[aria-expanded="true"][aria-label*="diff" i]')?.click();
+    if (isViewed(control) && naturalHeight(container) >= expandedHeight - 1) {
+      header.querySelector('.js-details-target[aria-expanded="true"], button[aria-expanded="true"][aria-label*="diff" i]')?.click();
+    }
     await nextFrame();
     return naturalHeight(container);
   }
 
+  function sendViewedClick(control, container) {
+    if (inFlight.get(control) !== 'queued') return;
+    inFlight.set(control, 'clicked');
+    const live = control.isConnected
+      ? control
+      : container?.isConnected && [...container.querySelectorAll(CONTROL_SELECTOR)].find(isViewedControl);
+    if (live) live.click();
+    else console.warn('[github-smooth-viewed] The Viewed control left the page before the click was sent.');
+  }
+
   async function collapseAndAdvance(control) {
     if (!control.isConnected || isViewed(control)) return;
-    let clicked = false;
+    let container;
     let restoreStyles = () => {};
     try {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const container = fileContainerOf(control);
+      container = fileContainerOf(control);
       const header = headerOf(control, container);
       const body = [...container.children].filter((child) => child !== header);
       const topOffset = stickyTopOffset(container);
@@ -185,13 +200,12 @@
         keepAnchorAt(startTop + (endTop - startTop) * eased);
       });
 
-      control.click();
-      clicked = true;
+      sendViewedClick(control, container);
       keepAnchorAt(endTop);
 
       const finalHeight = alreadyCollapsed
         ? naturalHeight(container)
-        : await waitForCollapse(container, header, fromHeight, () => keepAnchorAt(endTop));
+        : await waitForCollapse(control, container, header, fromHeight, () => keepAnchorAt(endTop));
       await tween(reduceMotion ? 0 : SETTLE_MS, (eased) => {
         container.style.height = `${toHeight + (finalHeight - toHeight) * eased}px`;
         keepAnchorAt(endTop);
@@ -201,7 +215,7 @@
       await nextFrame();
       keepAnchorAt(endTop);
     } finally {
-      if (!clicked) control.click();
+      sendViewedClick(control, container);
       restoreStyles();
     }
   }
@@ -224,12 +238,28 @@
   function enqueue(pickControl) {
     queue = queue
       .then(nextFrame)
-      .then(() => {
+      .then(async () => {
         const control = pickControl();
-        return control && collapseAndAdvance(control);
+        if (!control) return;
+        try {
+          if (inFlight.get(control) === 'queued') await collapseAndAdvance(control);
+        } finally {
+          inFlight.delete(control);
+        }
       })
       .catch((error) => console.error('[github-smooth-viewed]', error));
   }
+
+  function sendQueuedClicks() {
+    for (const [control, state] of inFlight) {
+      if (state === 'queued') sendViewedClick(control);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') sendQueuedClicks();
+  });
+  window.addEventListener('pagehide', sendQueuedClicks);
 
   window.addEventListener(
     'keydown',
@@ -241,7 +271,11 @@
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      enqueue(unviewedControlAtTop);
+      enqueue(() => {
+        const control = unviewedControlAtTop();
+        if (control && !inFlight.has(control)) inFlight.set(control, 'queued');
+        return control;
+      });
     },
     true,
   );
@@ -256,6 +290,8 @@
 
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (inFlight.has(control)) return;
+      inFlight.set(control, 'queued');
       enqueue(() => control);
     },
     true,

@@ -8,7 +8,7 @@ A Chrome extension for pull request reviews on GitHub. When you tick **Viewed** 
 
 Press **v** to do the same for the unviewed file at the top of the screen. The key does nothing while you type in a text box.
 
-When no unviewed file is below, it scrolls up to the first unviewed file above. Unticking **Viewed** keeps the normal GitHub behavior. If your system has "reduce motion" on, the change is instant.
+When no unviewed file is loaded below, the file collapses in place. Unticking **Viewed** keeps the normal GitHub behavior. If your system has "reduce motion" on, the change is instant.
 
 ## Install
 
