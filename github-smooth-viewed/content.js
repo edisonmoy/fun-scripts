@@ -1,5 +1,5 @@
 (() => {
-  const COLLAPSE_MS = 450;
+  const COLLAPSE_MS = 300;
   const SETTLE_MS = 80;
   const MAX_WAIT_FRAMES = 30;
   const CONTROL_SELECTOR = 'input.js-reviewed-checkbox, button[aria-pressed], [role="checkbox"]';
