@@ -1,6 +1,7 @@
 (() => {
-  const COLLAPSE_MS = 360;
-  const SETTLE_MS = 140;
+  const COLLAPSE_MS = 200;
+  const SETTLE_MS = 80;
+  const SCROLL_MS = 240;
   const MAX_WAIT_FRAMES = 30;
   const CONTROL_SELECTOR = 'input.js-reviewed-checkbox, button[aria-pressed], [role="checkbox"]';
   const VIEWED_LABEL = /^viewed$/i;
@@ -70,10 +71,11 @@
     return header.offsetHeight + frame;
   }
 
+  const unviewedControls = () =>
+    [...document.querySelectorAll(CONTROL_SELECTOR)].filter((el) => isViewedControl(el) && !isViewed(el) && isShown(el));
+
   function nextUnviewedFile(current) {
-    const pending = [...document.querySelectorAll(CONTROL_SELECTOR)].filter(
-      (el) => isViewedControl(el) && !isViewed(el) && !current.contains(el) && isShown(el),
-    );
+    const pending = unviewedControls().filter((el) => !current.contains(el));
     const after = pending.find((el) => current.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     const pick = after ?? pending[0];
     return pick ? fileContainerOf(pick) : null;
@@ -84,7 +86,7 @@
     for (let pass = 0; pass < 5; pass++) {
       let lowest = bottom;
       for (const el of document.elementsFromPoint(window.innerWidth / 2, bottom + 1)) {
-        if (exclude.contains(el)) continue;
+        if (exclude?.contains(el)) continue;
         const position = getComputedStyle(el).position;
         if (position !== 'sticky' && position !== 'fixed') continue;
         lowest = Math.max(lowest, el.getBoundingClientRect().bottom);
@@ -150,17 +152,16 @@
     if (!control.isConnected || isViewed(control)) return;
     let clicked = false;
     let restoreStyles = () => {};
-    let anchorY = () => window.scrollY;
     try {
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const container = fileContainerOf(control);
       const header = headerOf(control, container);
       const body = [...container.children].filter((child) => child !== header);
-      const anchor = nextUnviewedFile(container) ?? container;
       const topOffset = stickyTopOffset(container);
-      anchorY = () => window.scrollY + anchor.getBoundingClientRect().top - topOffset;
+      const yToTopOf = (el) => window.scrollY + el.getBoundingClientRect().top - topOffset;
 
       const startY = window.scrollY;
+      const headerY = () => Math.min(startY, yToTopOf(container));
       const fromHeight = container.getBoundingClientRect().height;
       const toHeight = Math.min(fromHeight, collapsedHeightEstimate(container, header));
       const alreadyCollapsed = fromHeight <= toHeight + 1;
@@ -173,7 +174,7 @@
       await tween(reduceMotion ? 0 : COLLAPSE_MS, (eased) => {
         container.style.height = `${fromHeight + (toHeight - fromHeight) * eased}px`;
         for (const child of body) child.style.opacity = String(1 - eased);
-        scrollToY(startY + (anchorY() - startY) * eased);
+        scrollToY(startY + (headerY() - startY) * eased);
       });
 
       control.click();
@@ -182,16 +183,68 @@
       const finalHeight = alreadyCollapsed ? naturalHeight(container) : await waitForCollapse(container, header, fromHeight);
       await tween(reduceMotion ? 0 : SETTLE_MS, (eased) => {
         container.style.height = `${toHeight + (finalHeight - toHeight) * eased}px`;
-        scrollToY(anchorY());
+        scrollToY(headerY());
       });
+      restoreStyles();
+      scrollToY(headerY());
+
+      let next = nextUnviewedFile(container);
+      if (!next) return;
+      const nextY = () => {
+        if (!next.isConnected) next = nextUnviewedFile(container) ?? container;
+        return yToTopOf(next);
+      };
+      const collapsedY = window.scrollY;
+      await tween(reduceMotion ? 0 : SCROLL_MS, (eased) => {
+        scrollToY(collapsedY + (nextY() - collapsedY) * eased);
+      });
+      await nextFrame();
+      scrollToY(nextY());
     } finally {
       if (!clicked) control.click();
       restoreStyles();
-      scrollToY(anchorY());
-      await nextFrame();
-      scrollToY(anchorY());
     }
   }
+
+  function unviewedControlAtTop() {
+    const topLine = stickyTopOffset() + 1;
+    return (
+      unviewedControls().find((el) => {
+        const rect = fileContainerOf(el).getBoundingClientRect();
+        return rect.bottom > topLine && rect.top < window.innerHeight;
+      }) ?? null
+    );
+  }
+
+  const isTypingTarget = (el) =>
+    el instanceof HTMLElement &&
+    (el.isContentEditable ||
+      el.matches('textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"])'));
+
+  function enqueue(pickControl) {
+    queue = queue
+      .then(nextFrame)
+      .then(() => {
+        const control = pickControl();
+        return control && collapseAndAdvance(control);
+      })
+      .catch((error) => console.error('[github-smooth-viewed]', error));
+  }
+
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key !== 'v' || event.repeat || event.isComposing) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (isTypingTarget(event.target)) return;
+      if (!unviewedControlAtTop()) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      enqueue(unviewedControlAtTop);
+    },
+    true,
+  );
 
   window.addEventListener(
     'click',
@@ -203,10 +256,7 @@
 
       event.preventDefault();
       event.stopImmediatePropagation();
-      queue = queue
-        .then(nextFrame)
-        .then(() => collapseAndAdvance(control))
-        .catch((error) => console.error('[github-smooth-viewed]', error));
+      enqueue(() => control);
     },
     true,
   );

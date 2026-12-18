@@ -2,9 +2,10 @@
 
 A Chrome extension for pull request reviews on GitHub. When you tick **Viewed** on a file in the "Files changed" tab, the extension:
 
-1. Fades out the diff and shrinks the file to its header over about 0.35 s.
-2. Scrolls at the same time, so the next unviewed file lands under the sticky toolbar.
-3. Marks the file as viewed on GitHub.
+1. Fades out the diff and shrinks the file to its header (about 0.2 s), and marks the file as viewed on GitHub.
+2. Then scrolls, so the next unviewed file lands under the sticky toolbar (about 0.25 s).
+
+Press **v** to do the same for the unviewed file at the top of the screen. The key does nothing while you type in a text box.
 
 When no unviewed file is below, it scrolls up to the first unviewed file above. Unticking **Viewed** keeps the normal GitHub behavior. If your system has "reduce motion" on, the change is instant.
 
