@@ -1,7 +1,6 @@
 (() => {
-  const COLLAPSE_MS = 200;
+  const COLLAPSE_MS = 280;
   const SETTLE_MS = 80;
-  const SCROLL_MS = 240;
   const MAX_WAIT_FRAMES = 30;
   const CONTROL_SELECTOR = 'input.js-reviewed-checkbox, button[aria-pressed], [role="checkbox"]';
   const VIEWED_LABEL = /^viewed$/i;
@@ -161,7 +160,11 @@
       const yToTopOf = (el) => window.scrollY + el.getBoundingClientRect().top - topOffset;
 
       const startY = window.scrollY;
-      const headerY = () => Math.min(startY, yToTopOf(container));
+      let next = nextUnviewedFile(container);
+      const targetY = () => {
+        if (next && !next.isConnected) next = nextUnviewedFile(container);
+        return next ? yToTopOf(next) : Math.min(startY, yToTopOf(container));
+      };
       const fromHeight = container.getBoundingClientRect().height;
       const toHeight = Math.min(fromHeight, collapsedHeightEstimate(container, header));
       const alreadyCollapsed = fromHeight <= toHeight + 1;
@@ -174,7 +177,7 @@
       await tween(reduceMotion ? 0 : COLLAPSE_MS, (eased) => {
         container.style.height = `${fromHeight + (toHeight - fromHeight) * eased}px`;
         for (const child of body) child.style.opacity = String(1 - eased);
-        scrollToY(startY + (headerY() - startY) * eased);
+        scrollToY(startY + (targetY() - startY) * eased);
       });
 
       control.click();
@@ -183,23 +186,12 @@
       const finalHeight = alreadyCollapsed ? naturalHeight(container) : await waitForCollapse(container, header, fromHeight);
       await tween(reduceMotion ? 0 : SETTLE_MS, (eased) => {
         container.style.height = `${toHeight + (finalHeight - toHeight) * eased}px`;
-        scrollToY(headerY());
+        scrollToY(targetY());
       });
       restoreStyles();
-      scrollToY(headerY());
-
-      let next = nextUnviewedFile(container);
-      if (!next) return;
-      const nextY = () => {
-        if (!next.isConnected) next = nextUnviewedFile(container) ?? container;
-        return yToTopOf(next);
-      };
-      const collapsedY = window.scrollY;
-      await tween(reduceMotion ? 0 : SCROLL_MS, (eased) => {
-        scrollToY(collapsedY + (nextY() - collapsedY) * eased);
-      });
+      scrollToY(targetY());
       await nextFrame();
-      scrollToY(nextY());
+      scrollToY(targetY());
     } finally {
       if (!clicked) control.click();
       restoreStyles();
