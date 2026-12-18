@@ -136,9 +136,10 @@
     return height;
   }
 
-  async function waitForCollapse(container, header, expandedHeight) {
+  async function waitForCollapse(container, header, expandedHeight, onFrame) {
     for (let frame = 0; frame < MAX_WAIT_FRAMES; frame++) {
       await nextFrame();
+      onFrame();
       const height = naturalHeight(container);
       if (height < expandedHeight - 1) return height;
     }
@@ -186,8 +187,11 @@
 
       control.click();
       clicked = true;
+      keepAnchorAt(endTop);
 
-      const finalHeight = alreadyCollapsed ? naturalHeight(container) : await waitForCollapse(container, header, fromHeight);
+      const finalHeight = alreadyCollapsed
+        ? naturalHeight(container)
+        : await waitForCollapse(container, header, fromHeight, () => keepAnchorAt(endTop));
       await tween(reduceMotion ? 0 : SETTLE_MS, (eased) => {
         container.style.height = `${toHeight + (finalHeight - toHeight) * eased}px`;
         keepAnchorAt(endTop);
