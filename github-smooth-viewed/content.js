@@ -181,7 +181,7 @@
       ]);
       await tween(reduceMotion ? 0 : COLLAPSE_MS, (eased) => {
         container.style.height = `${fromHeight + (toHeight - fromHeight) * eased}px`;
-        for (const child of body) child.style.opacity = String(1 - eased);
+        for (const child of body) child.style.opacity = String(Math.sqrt(1 - eased));
         keepAnchorAt(startTop + (endTop - startTop) * eased);
       });
 
