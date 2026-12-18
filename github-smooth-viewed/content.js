@@ -1,5 +1,5 @@
 (() => {
-  const COLLAPSE_MS = 280;
+  const COLLAPSE_MS = 450;
   const SETTLE_MS = 80;
   const MAX_WAIT_FRAMES = 30;
   const CONTROL_SELECTOR = 'input.js-reviewed-checkbox, button[aria-pressed], [role="checkbox"]';
@@ -157,14 +157,15 @@
       const header = headerOf(control, container);
       const body = [...container.children].filter((child) => child !== header);
       const topOffset = stickyTopOffset(container);
-      const yToTopOf = (el) => window.scrollY + el.getBoundingClientRect().top - topOffset;
-
-      const startY = window.scrollY;
       let next = nextUnviewedFile(container);
-      const targetY = () => {
+      const anchor = () => {
         if (next && !next.isConnected) next = nextUnviewedFile(container);
-        return next ? yToTopOf(next) : Math.min(startY, yToTopOf(container));
+        return next ?? container;
       };
+      const keepAnchorAt = (screenTop) =>
+        scrollToY(window.scrollY + anchor().getBoundingClientRect().top - screenTop);
+      const startTop = anchor().getBoundingClientRect().top;
+      const endTop = next ? topOffset : Math.max(startTop, topOffset);
       const fromHeight = container.getBoundingClientRect().height;
       const toHeight = Math.min(fromHeight, collapsedHeightEstimate(container, header));
       const alreadyCollapsed = fromHeight <= toHeight + 1;
@@ -172,12 +173,15 @@
       restoreStyles = overrideStyles([
         [container, 'height', `${fromHeight}px`],
         [container, 'overflow', 'clip'],
-        ...body.map((child) => [child, 'opacity', '1']),
+        ...body.flatMap((child) => [
+          [child, 'opacity', '1'],
+          [child, 'will-change', 'opacity'],
+        ]),
       ]);
       await tween(reduceMotion ? 0 : COLLAPSE_MS, (eased) => {
         container.style.height = `${fromHeight + (toHeight - fromHeight) * eased}px`;
         for (const child of body) child.style.opacity = String(1 - eased);
-        scrollToY(startY + (targetY() - startY) * eased);
+        keepAnchorAt(startTop + (endTop - startTop) * eased);
       });
 
       control.click();
@@ -186,12 +190,12 @@
       const finalHeight = alreadyCollapsed ? naturalHeight(container) : await waitForCollapse(container, header, fromHeight);
       await tween(reduceMotion ? 0 : SETTLE_MS, (eased) => {
         container.style.height = `${toHeight + (finalHeight - toHeight) * eased}px`;
-        scrollToY(targetY());
+        keepAnchorAt(endTop);
       });
       restoreStyles();
-      scrollToY(targetY());
+      keepAnchorAt(endTop);
       await nextFrame();
-      scrollToY(targetY());
+      keepAnchorAt(endTop);
     } finally {
       if (!clicked) control.click();
       restoreStyles();
