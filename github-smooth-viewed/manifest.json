@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "GitHub Smooth Viewed",
+  "version": "1.0.0",
+  "description": "When you mark a file as Viewed in a GitHub pull request, smoothly collapse it and scroll to the next unviewed file.",
+  "content_scripts": [
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
